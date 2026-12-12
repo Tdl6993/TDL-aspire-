@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TDL Brain</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Source+Sans+3:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --ink: #1a2420;
+        --muted: #5a6a62;
+        --paper: #f3efe6;
+        --paper-2: #e7e1d4;
+        --accent: #2f5d50;
+        --accent-ink: #f7f4ec;
+        --line: rgba(26, 36, 32, 0.12);
+        --shadow: 0 18px 50px rgba(26, 36, 32, 0.08);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+      }
+
+      body {
+        font-family: "Source Sans 3", Georgia, serif;
+        color: var(--ink);
+        background:
+          radial-gradient(1200px 600px at 10% -10%, #dfe8e2 0%, transparent 55%),
+          radial-gradient(900px 500px at 100% 0%, #efe6d4 0%, transparent 50%),
+          linear-gradient(180deg, var(--paper) 0%, var(--paper-2) 100%);
+      }
+
+      .shell {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 12vh 1.25rem 4rem;
+      }
+
+      .brand {
+        font-family: "Fraunces", Georgia, serif;
+        font-weight: 700;
+        font-size: clamp(2.4rem, 6vw, 3.6rem);
+        letter-spacing: -0.03em;
+        line-height: 1.05;
+        margin: 0 0 0.35rem;
+        animation: rise 700ms ease both;
+      }
+
+      .lede {
+        margin: 0 0 1.75rem;
+        color: var(--muted);
+        font-size: 1.05rem;
+        max-width: 34rem;
+        animation: rise 700ms ease 80ms both;
+      }
+
+      form {
+        display: flex;
+        gap: 0.6rem;
+        align-items: stretch;
+        animation: rise 700ms ease 140ms both;
+      }
+
+      input[type="search"] {
+        flex: 1;
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.72);
+        border-radius: 10px;
+        padding: 0.95rem 1rem;
+        font: inherit;
+        font-size: 1.05rem;
+        color: var(--ink);
+        outline: none;
+        box-shadow: var(--shadow);
+      }
+
+      input[type="search"]:focus {
+        border-color: rgba(47, 93, 80, 0.45);
+      }
+
+      button {
+        border: 0;
+        border-radius: 10px;
+        background: var(--accent);
+        color: var(--accent-ink);
+        font: inherit;
+        font-weight: 600;
+        padding: 0 1.2rem;
+        cursor: pointer;
+        transition: transform 160ms ease, background 160ms ease;
+      }
+
+      button:hover {
+        transform: translateY(-1px);
+        background: #264c42;
+      }
+
+      .meta {
+        margin: 1rem 0 0;
+        color: var(--muted);
+        font-size: 0.92rem;
+        min-height: 1.2em;
+      }
+
+      .results {
+        margin-top: 1.5rem;
+        display: grid;
+        gap: 1rem;
+      }
+
+      article {
+        padding: 0.15rem 0 1rem;
+        border-bottom: 1px solid var(--line);
+        animation: rise 450ms ease both;
+      }
+
+      article h2 {
+        font-family: "Fraunces", Georgia, serif;
+        font-size: 1.25rem;
+        font-weight: 600;
+        margin: 0 0 0.25rem;
+      }
+
+      article .path {
+        color: var(--muted);
+        font-size: 0.85rem;
+        margin: 0 0 0.45rem;
+      }
+
+      article p {
+        margin: 0;
+        line-height: 1.45;
+      }
+
+      .empty {
+        color: var(--muted);
+      }
+
+      .foot {
+        margin-top: 3rem;
+        color: var(--muted);
+        font-size: 0.85rem;
+      }
+
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(10px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      @media (max-width: 560px) {
+        .shell {
+          padding-top: 8vh;
+        }
+        form {
+          flex-direction: column;
+        }
+        button {
+          padding: 0.9rem 1.2rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <h1 class="brand">TDL Brain</h1>
+      <p class="lede">Private search over team knowledge. Retrieve a slice — not the whole inbox.</p>
+      <form id="search-form" autocomplete="off">
+        <input
+          id="q"
+          name="q"
+          type="search"
+          placeholder="Search SOPs, desk notes…"
+          aria-label="Search TDL Brain"
+          required
+        />
+        <button type="submit">Search</button>
+      </form>
+      <p class="meta" id="meta" aria-live="polite"></p>
+      <div class="results" id="results"></div>
+      <p class="foot">Team / private only. Do not expose this Worker publicly without auth.</p>
+    </main>
+    <script>
+      const form = document.getElementById("search-form");
+      const input = document.getElementById("q");
+      const results = document.getElementById("results");
+      const meta = document.getElementById("meta");
+
+      async function runSearch(query) {
+        meta.textContent = "Searching…";
+        results.innerHTML = "";
+        const res = await fetch("/api/search?q=" + encodeURIComponent(query));
+        if (!res.ok) {
+          meta.textContent = "Search failed (" + res.status + ")";
+          return;
+        }
+        const data = await res.json();
+        meta.textContent =
+          data.hits.length +
+          " result" +
+          (data.hits.length === 1 ? "" : "s") +
+          " · fixture demo";
+        if (!data.hits.length) {
+          results.innerHTML = '<p class="empty">No matches.</p>';
+          return;
+        }
+        results.innerHTML = data.hits
+          .map(
+            (h, i) =>
+              '<article style="animation-delay:' +
+              i * 40 +
+              'ms"><h2>' +
+              escapeHtml(h.title) +
+              '</h2><p class="path">' +
+              escapeHtml(h.path || h.id) +
+              "</p><p>" +
+              escapeHtml(h.snippet) +
+              "</p></article>"
+          )
+          .join("");
+      }
+
+      function escapeHtml(s) {
+        return String(s)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const q = input.value.trim();
+        if (!q) return;
+        const url = new URL(window.location.href);
+        url.searchParams.set("q", q);
+        history.replaceState(null, "", url);
+        runSearch(q);
+      });
+
+      const initial = new URLSearchParams(window.location.search).get("q");
+      if (initial) {
+        input.value = initial;
+        runSearch(initial);
+      }
+    </script>
+  </body>
+</html>

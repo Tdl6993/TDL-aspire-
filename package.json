@@ -1,0 +1,12 @@
+{
+  "name": "tdl-brain",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "npm run test -w @tdl/brain-core",
+    "build": "npm run build -w @tdl/brain-core"
+  }
+}
