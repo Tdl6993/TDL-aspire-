@@ -1,59 +1,29 @@
-# tdl-brain-refresh
+# tdl-brain-refresh — REFERENCE / TEST-ONLY
 
-Generator improvements for **TDL Brain** pages that **Alex can adopt**.
+This package is **not** the live Brain generator.
 
-This package is a **staging-first** refresh CLI. It does **not** replace Alex’s live production run until an explicit cutover decision.
+A daily generator already runs elsewhere and is the only writer of the Markdown reports. Do **not** schedule, activate, promote, or point production consumers at this package. It remains in the repo as a reference and for local tests of staging/privacy ideas from the December 12 pause.
 
-## What it does
+## What it still contains
 
-- Reads an explicit `approved_sops` list from `decisions.json` (never treats a filename `approved` as authority)
-- Renders markdown SOP pages with **Eastern** “As of …” timestamps
-- Runs a **privacy gate** before writing shared pages (rejects net profit / credentials)
-- Writes to **staging** first, records **added / updated / unchanged / orphans** in `changes.md`
-- Optional `--promote` copies staging → live pages only after a second privacy verify
-- Optional `--manifest` writes `manifest.json`
+- A staging-first CLI that can render sample SOP pages from `samples/decisions.json`
+- A privacy gate that rejects credential-looking text
+- Sample decisions that are fictional fixtures
 
-## CLI
+## What it must not do
 
-```bash
-# from monorepo root
-python -m tdl_brain_refresh.refresh \
-  --pages-dir data/pages \
-  --staging-dir data/staging \
-  --decisions packages/brain-refresh/samples/decisions.json \
-  --manifest
+- Replace the live daily generator
+- Write the private index
+- Run on a timer
+- Promote into a shared store
 
-# after reviewing staging + changes.md
-python -m tdl_brain_refresh.refresh \
-  --pages-dir data/pages \
-  --staging-dir data/staging \
-  --decisions packages/brain-refresh/samples/decisions.json \
-  --promote
-```
-
-Install editable (optional):
+## Local reference run
 
 ```bash
-pip install -e packages/brain-refresh
-tdl-brain-refresh --help
+python -m tdl_brain_refresh.refresh --reference-run \
+  --pages-dir data/pages \
+  --staging-dir data/staging \
+  --decisions packages/brain-refresh/samples/decisions.json
 ```
 
-## Sample decisions
-
-See `samples/decisions.json`:
-
-| SOP id | Effective |
-| --- | --- |
-| `rain` | 2027-01-04 |
-| `vehicle-w9-coi` | unknown (decision logged Dec 10) |
-
-## Cutover note
-
-Until cutover, Alex continues the live refresh path. Use this package to:
-
-1. Generate staging output side-by-side
-2. Diff via `changes.md` / orphans
-3. Confirm privacy rejects are correct
-4. Only then flip `--promote` / wire into the live job
-
-Do not point production consumers at staging alone.
+`--promote` and `--direct` are refused. This package does not publish index releases.

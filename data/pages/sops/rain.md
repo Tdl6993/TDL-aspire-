@@ -1,3 +1,11 @@
+---
+audience: team
+authority: approved
+checkedAt: 2026-03-12T15:00:00.000Z
+kind: historical
+source: page:sops/rain
+staleAfterDays: 400
+---
 # Rain day SOP
 
 **Status:** approved  

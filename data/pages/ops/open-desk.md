@@ -1,6 +1,15 @@
+---
+audience: team
+authority: operational
+checkedAt: 2026-12-01T11:00:00.000Z
+kind: operational
+operational: true
+source: page:ops/open-desk
+staleAfterDays: 1
+---
 # Open desk
 
-Fixture board for Charlie morning brief demos.
+Fixture board for morning brief demos.
 
 ## Today
 

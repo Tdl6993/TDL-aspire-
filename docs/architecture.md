@@ -14,7 +14,7 @@ Operational truth: SOPs, desk notes, decisions, Team Files daily records, approv
 
 ### 2. Ingest / refresh
 
-Generators (Alex live run today; `packages/brain-refresh` staging path for cutover) turn decisions + source docs into markdown pages. Privacy gate runs **before** shared write. Staging → verify → optional promote.
+A daily generator that runs elsewhere is the only writer of the Markdown reports. `packages/brain-refresh` is reference/test-only and must not be scheduled. Index updates use create-only versioned releases in `@tdl/brain-core`.
 
 ### 3. Brain store
 

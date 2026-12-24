@@ -22,6 +22,11 @@ export interface BrainPage {
   headings?: string[];
   tags?: string[];
   updatedAt?: string;
+  audience?: string;
+  authority?: string;
+  checkedAt?: string | null;
+  source?: string;
+  operational?: boolean;
   /** Estimated token count (~4 chars/token). */
   tokens?: number;
 }

@@ -1,15 +1,19 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { parseFrontMatter } from "./audience.js";
+import {
+  buildSnippet,
+  CHARS_PER_TOKEN,
+  estimateTokens,
+  scoreText,
+  tokenize,
+} from "./score.js";
 import type { BrainPage, SearchHit, SearchOptions } from "./types.js";
 
-const CHARS_PER_TOKEN = 4;
+export { estimateTokens };
 
-export function estimateTokens(text: string): number {
-  return Math.ceil((text?.length ?? 0) / CHARS_PER_TOKEN);
-}
-
-function pageIdFromFilename(filename: string): string {
-  return filename.replace(/\.md$/i, "");
+function pageIdFromRelative(rel: string): string {
+  return rel.replace(/\\/g, "/").replace(/\.md$/i, "");
 }
 
 function titleFromMarkdown(body: string, fallback: string): string {
@@ -62,8 +66,10 @@ export async function loadPages(dir: string): Promise<BrainPage[]> {
       }
       if (!entry.isFile() || !/\.md$/i.test(entry.name)) continue;
       const body = await readFile(full, "utf8");
-      const id = pageIdFromFilename(entry.name);
-      const title = titleFromMarkdown(body, id);
+      const rel = path.relative(dir, full);
+      const id = pageIdFromRelative(rel);
+      const parsed = parseFrontMatter(body);
+      const title = titleFromMarkdown(parsed.content || body, id);
       let updatedAt: string | undefined;
       try {
         const s = await stat(full);
@@ -75,10 +81,15 @@ export async function loadPages(dir: string): Promise<BrainPage[]> {
         id,
         title,
         path: full,
-        kind: inferKind(id, body),
+        kind: parsed.attrs.kind || inferKind(id, body),
         body,
-        headings: extractHeadings(body),
+        headings: extractHeadings(parsed.content || body),
         updatedAt,
+        audience: parsed.attrs.audience,
+        authority: parsed.attrs.authority,
+        checkedAt: parsed.attrs.checkedAt ?? parsed.attrs.checked_at ?? null,
+        source: parsed.attrs.source,
+        operational: parsed.attrs.operational === "true" || parsed.attrs.kind === "operational",
         tokens: estimateTokens(body),
       });
     }
@@ -88,55 +99,8 @@ export async function loadPages(dir: string): Promise<BrainPage[]> {
   return pages.sort((a, b) => a.id.localeCompare(b.id));
 }
 
-function tokenize(query: string): string[] {
-  return query
-    .toLowerCase()
-    .split(/[^a-z0-9]+/i)
-    .filter((t) => t.length > 1);
-}
-
 function scorePage(page: BrainPage, tokens: string[]): number {
-  if (tokens.length === 0) return 0;
-  const hayTitle = page.title.toLowerCase();
-  const hayId = page.id.toLowerCase();
-  const hayBody = page.body.toLowerCase();
-  let score = 0;
-  for (const token of tokens) {
-    if (hayId === token) score += 12;
-    else if (hayId.includes(token)) score += 8;
-    if (hayTitle.includes(token)) score += 6;
-    const bodyHits = hayBody.split(token).length - 1;
-    if (bodyHits > 0) score += Math.min(4, bodyHits) + Math.min(3, bodyHits);
-  }
-  return score;
-}
-
-function buildSnippet(body: string, tokens: string[], maxChars: number): string {
-  if (maxChars <= 0) return "";
-  const lower = body.toLowerCase();
-  let bestIndex = 0;
-  for (const token of tokens) {
-    const idx = lower.indexOf(token);
-    if (idx >= 0) {
-      bestIndex = Math.max(0, idx - 40);
-      break;
-    }
-  }
-  const prefix = bestIndex > 0;
-  const rawSlice = body.slice(bestIndex).replace(/\s+/g, " ").trim();
-  // Reserve room for ellipsis so final length never exceeds maxChars.
-  let reserve = prefix ? 1 : 0;
-  let coreBudget = Math.max(0, maxChars - reserve);
-  let core = rawSlice.slice(0, coreBudget);
-  const needsSuffix = core.length < rawSlice.length;
-  if (needsSuffix) {
-    reserve += 1;
-    coreBudget = Math.max(0, maxChars - reserve);
-    core = rawSlice.slice(0, coreBudget);
-  }
-  let snippet = `${prefix ? "…" : ""}${core}${needsSuffix ? "…" : ""}`;
-  if (snippet.length > maxChars) snippet = snippet.slice(0, maxChars);
-  return snippet;
+  return scoreText({ id: page.id, title: page.title, body: page.body }, tokens);
 }
 
 /**

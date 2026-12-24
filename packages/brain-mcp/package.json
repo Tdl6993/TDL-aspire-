@@ -13,13 +13,15 @@
   "scripts": {
     "start": "node bin/tdl-brain-mcp.js",
     "start:http": "TDL_BRAIN_HTTP=1 node bin/tdl-brain-mcp.js",
-    "typecheck": "node --check src/index.js"
+    "typecheck": "node --check src/index.js",
+    "test": "node --test src/*.test.js"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.1",
+    "@tdl/brain-core": "*",
     "express": "^4.21.2",
     "zod": "^3.24.2"
   },

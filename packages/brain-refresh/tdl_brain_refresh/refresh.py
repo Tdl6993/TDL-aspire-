@@ -113,19 +113,19 @@ def write_changes_md(
         f"**Mode:** {'staging' if staging else 'direct'}",
         "",
         "## Added",
-        *(f"- `{p}`" for p in added) or ["- (none)"],
+        *([f"- `{p}`" for p in added] or ["- (none)"]),
         "",
         "## Updated",
-        *(f"- `{p}`" for p in updated) or ["- (none)"],
+        *([f"- `{p}`" for p in updated] or ["- (none)"]),
         "",
         "## Unchanged",
-        *(f"- `{p}`" for p in unchanged) or ["- (none)"],
+        *([f"- `{p}`" for p in unchanged] or ["- (none)"]),
         "",
         "## Orphans (in pages dir, not produced this run)",
-        *(f"- `{p}`" for p in orphans) or ["- (none)"],
+        *([f"- `{p}`" for p in orphans] or ["- (none)"]),
         "",
         "## Privacy rejected",
-        *(f"- `{p}` — {reason}" for p, reason in rejected) or ["- (none)"],
+        *([f"- `{p}` — {reason}" for p, reason in rejected] or ["- (none)"]),
         "",
     ]
     changes_path.parent.mkdir(parents=True, exist_ok=True)
@@ -162,7 +162,12 @@ def promote_staging(staging_dir: Path, pages_dir: Path) -> None:
 def run(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="tdl-brain-refresh",
-        description="Generate Brain pages into staging with privacy + change detection.",
+        description="REFERENCE / TEST-ONLY staging helper. Not the live report generator.",
+    )
+    parser.add_argument(
+        "--reference-run",
+        action="store_true",
+        help="Required. Confirms this is a local reference/test run, not production.",
     )
     parser.add_argument(
         "--pages-dir",
@@ -198,6 +203,21 @@ def run(argv: list[str] | None = None) -> int:
         help="Write directly to pages-dir (discouraged; staging is default)",
     )
     args = parser.parse_args(argv)
+
+    if args.promote or args.direct:
+        print(
+            "refusing --promote/--direct: brain-refresh is reference/test-only; "
+            "the live daily generator is the only report writer",
+            file=sys.stderr,
+        )
+        return 2
+    if not args.reference_run:
+        print(
+            "brain-refresh is REFERENCE / TEST-ONLY. Re-run with --reference-run "
+            "for a local staging sample. Do not schedule or activate this package.",
+            file=sys.stderr,
+        )
+        return 2
 
     generated_at = eastern_now()
     decisions = load_decisions(args.decisions)

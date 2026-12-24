@@ -1,0 +1,59 @@
+{
+  "schema": "tdl-brain-index/v1",
+  "note": "Fictional fixture index. No real company, customer, or staff data.",
+  "entries": [
+    {
+      "id": "idx-rain-notice",
+      "title": "Rain-day notice period",
+      "body": "On 2026-03-12 the rain-day SOP required two hours of notice before slipping outdoor work.",
+      "source": "index:rain-notice",
+      "checkedAt": "2026-03-12T15:00:00.000Z",
+      "authority": "approved",
+      "audience": "team",
+      "kind": "historical",
+      "staleAfterDays": 400
+    },
+    {
+      "id": "idx-dispatch-board",
+      "title": "Morning dispatch board",
+      "body": "Crews dispatched this morning are listed on the live board. The Brain copy is a desk snapshot only.",
+      "source": "index:dispatch-board",
+      "checkedAt": "2026-12-01T11:00:00.000Z",
+      "authority": "operational",
+      "audience": "team",
+      "kind": "operational",
+      "operational": true,
+      "staleAfterDays": 1
+    },
+    {
+      "id": "idx-owner-worksheet",
+      "title": "Owner compensation worksheet",
+      "body": "The owner-only compensation worksheet is stored in the private cabinet. Figures are omitted from this fixture. withheld-secret-token.",
+      "source": "index:owner-worksheet",
+      "checkedAt": "2026-12-20T11:00:00.000Z",
+      "authority": "decision",
+      "audience": "owner",
+      "kind": "document"
+    },
+    {
+      "id": "idx-unknown-audience",
+      "title": "Unclassified yard note",
+      "body": "This unclassified yard note must stay restricted until an audience is assigned.",
+      "source": "index:unknown-yard",
+      "checkedAt": "2026-12-20T11:00:00.000Z",
+      "authority": "unverified",
+      "audience": "unknown",
+      "kind": "document"
+    },
+    {
+      "id": "idx-mulch-depth",
+      "title": "Mulch depth standard",
+      "body": "Bed installs use a three inch mulch depth unless the walkthrough notes say otherwise.",
+      "source": "index:mulch-depth",
+      "checkedAt": "2026-12-18T11:00:00.000Z",
+      "authority": "approved",
+      "audience": "team",
+      "kind": "sop"
+    }
+  ]
+}

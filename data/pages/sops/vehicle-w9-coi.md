@@ -1,3 +1,10 @@
+---
+audience: team
+authority: approved
+checkedAt: 2026-12-10T12:00:00.000Z
+kind: sop
+source: page:sops/vehicle-w9-coi
+---
 # Vehicle / W9 / COI checklist
 
 **Status:** approved  

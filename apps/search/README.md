@@ -1,33 +1,16 @@
 # @tdl/brain-search
 
-Private **TDL Brain** search web app: Cloudflare Worker serves an HTML UI and `/api/search`.
+Local search UI for TDL Brain. Ranking, audience filtering, and live-lookup decisions come from `@tdl/brain-core`.
 
-Demo mode searches **bundled fixture pages** (`fixtures/pages.json`). An R2 binding placeholder (`BRAIN_PAGES`) is documented in `wrangler.toml` for a future live store.
+Do not deploy this app. It is a private/team demo over fictional fixtures.
 
-## Access
-
-**Private / team only.** Do not make this Worker public without auth (Cloudflare Access, Zero Trust, or equivalent). Do not rely on obscurity.
-
-## Develop
+## Run
 
 ```bash
-cd apps/search
-npm install
-npx wrangler dev
+npm run build
+npm run search
 ```
 
-Open the local URL, search for `rain` or `COI`.
+Open `http://127.0.0.1:8790` and search for `mulch depth` or `rain-day notice`.
 
-## Deploy
-
-Only after access controls are in place:
-
-```bash
-npx wrangler deploy
-```
-
-Keep `workers_dev` off (or protect it) until auth is configured.
-
-## Brand
-
-UI brand is **TDL Brain** — forest accent on warm paper, not a purple gradient theme.
+Team callers never receive owner-only hits. The API defaults to `caller=team`.

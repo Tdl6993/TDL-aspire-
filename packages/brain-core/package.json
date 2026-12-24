@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./retrieve": {
+      "types": "./dist/retrieve.d.ts",
+      "import": "./dist/retrieve.js"
     }
   },
   "files": [

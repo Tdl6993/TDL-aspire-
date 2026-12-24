@@ -211,11 +211,15 @@
           return;
         }
         const data = await res.json();
+        const live = data.liveLookup && data.liveLookup.needed
+          ? " · live lookup: " + data.liveLookup.reason
+          : " · Brain answer is current enough";
         meta.textContent =
-          data.hits.length +
+          data.hitCount +
           " result" +
-          (data.hits.length === 1 ? "" : "s") +
-          " · fixture demo";
+          (data.hitCount === 1 ? "" : "s") +
+          " · Brain first" +
+          live;
         if (!data.hits.length) {
           results.innerHTML = '<p class="empty">No matches.</p>';
           return;
@@ -228,7 +232,13 @@
               'ms"><h2>' +
               escapeHtml(h.title) +
               '</h2><p class="path">' +
-              escapeHtml(h.path || h.id) +
+              escapeHtml(h.source || h.id) +
+              " · checked " +
+              escapeHtml(h.dateChecked || "unknown") +
+              " · " +
+              escapeHtml(h.authority) +
+              " · " +
+              escapeHtml(h.audience) +
               "</p><p>" +
               escapeHtml(h.snippet) +
               "</p></article>"

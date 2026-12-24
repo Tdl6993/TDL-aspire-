@@ -6,7 +6,8 @@
     "apps/*"
   ],
   "scripts": {
-    "test": "npm run test -w @tdl/brain-core",
-    "build": "npm run build -w @tdl/brain-core"
+    "build": "npm run build -w @tdl/brain-core",
+    "test": "npm run build && npm run test -w @tdl/brain-core && npm run test -w @tdl/brain-mcp && npm run test -w @tdl/brain-search",
+    "search": "npm run start -w @tdl/brain-search"
   }
 }
