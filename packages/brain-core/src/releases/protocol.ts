@@ -66,7 +66,53 @@ function entryFingerprint(entry: IndexEntry): string {
     deleted: n.deleted,
     accessRevoked: n.accessRevoked,
     proof: n.proof,
+    staleAfterDays: n.staleAfterDays ?? null,
+    operational: Boolean(n.operational),
+    daily: Boolean(n.daily),
   });
+}
+
+function audienceRank(entry: IndexEntry): number {
+  const n = normalizeEntry(entry);
+  if (n.deleted || n.accessRevoked || n.proof !== "verified" || n.audience === "unknown") return 0;
+  if (n.audience === "owner") return 1;
+  return 2;
+}
+
+export function widensRestrictions(older: IndexEntry[], newer: IndexEntry[]): boolean {
+  const next = new Map(newer.map((e) => [e.id, normalizeEntry(e)]));
+  for (const raw of older) {
+    const prev = normalizeEntry(raw);
+    const current = next.get(prev.id);
+    if (!current) {
+      if (audienceRank(prev) > 0) return true;
+      continue;
+    }
+    if (audienceRank(prev) > audienceRank(current)) return true;
+    if (!prev.deleted && current.deleted) return true;
+    if (!prev.accessRevoked && current.accessRevoked) return true;
+    if (prev.proof === "verified" && current.proof !== "verified") return true;
+  }
+  return false;
+}
+
+function assertUniqueIncoming(incoming: IndexEntry[]): IndexEntry[] {
+  const byId = new Map<string, IndexEntry>();
+  for (const raw of incoming) {
+    const entry = normalizeEntry(raw);
+    const existing = byId.get(entry.id);
+    if (!existing) {
+      byId.set(entry.id, raw);
+      continue;
+    }
+    if (!sameContent(existing, entry) || Boolean(existing.deleted) !== Boolean(entry.deleted) || Boolean(existing.accessRevoked) !== Boolean(entry.accessRevoked)) {
+      throw new ReleaseError(
+        "SAME_ID_CONFLICT",
+        `batch contains conflicting versions of ${entry.id}`,
+      );
+    }
+  }
+  return [...byId.values()];
 }
 
 function sameContent(a: IndexEntry, b: IndexEntry): boolean {
@@ -77,6 +123,7 @@ export function mergeEntries(
   previous: IndexEntry[],
   incoming: IndexEntry[],
 ): { entries: IndexEntry[]; carriedForwardCount: number } {
+  incoming = assertUniqueIncoming(incoming);
   assertIncomingCompatible(previous, incoming);
   const byId = new Map<string, IndexEntry>();
   for (const entry of previous) byId.set(entry.id, normalizeEntry(entry));
@@ -262,37 +309,26 @@ export async function validateManifest(
   };
 }
 
-async function objectExists(storage: BrainStorage, name: string): Promise<boolean> {
-  try {
-    await storage.read(name);
-    return true;
-  } catch (err) {
-    if (err instanceof NotFoundError) return false;
-    if (err instanceof InjectedFailureError) throw err;
-    return true;
-  }
-}
-
-async function manifestExists(storage: BrainStorage, version: number): Promise<boolean> {
-  return objectExists(storage, manifestName(version));
-}
-
 async function discoverManifestVersions(storage: BrainStorage): Promise<number[]> {
   const listed = await storage.list("manifests/");
   const found = new Set<number>();
   for (const file of listed) {
     const v = parseManifestVersion(file.name);
-    if (v) found.add(v);
+    if (!v) throw new ReleaseError("VERIFY_FAILED", "unrecognized manifest version");
+    found.add(v);
   }
-  let probe = (found.size ? Math.max(...found) : 0) + 1;
-  for (let i = 0; i < 32; i++, probe++) {
-    if (await manifestExists(storage, probe)) found.add(probe);
-    else break;
-  }
-  if (found.size === 0) {
-    for (let v = 1; v <= 32; v++) {
-      if (await manifestExists(storage, v)) found.add(v);
-      else break;
+  const first = (found.size ? Math.max(...found) : 0) + 1;
+  for (let i = 0; ; i++) {
+    const probe = first + i;
+    if (i >= 32 || probe > 99_999_999) {
+      throw new ReleaseError("VERIFY_FAILED", "latest manifest version unconfirmed");
+    }
+    try {
+      await storage.read(manifestName(probe));
+      found.add(probe);
+    } catch (err) {
+      if (err instanceof NotFoundError) break;
+      throw new ReleaseError("VERIFY_FAILED", "manifest version probe failed");
     }
   }
   return [...found].sort((a, b) => b - a);
@@ -369,10 +405,23 @@ export async function loadLatestAccessState(
   return state;
 }
 
+function assertAccessUpdate(next: Omit<AccessDeletionState, "schema" | "version">): void {
+  if (!Array.isArray(next.deletedIds) || !Array.isArray(next.revokedIds) || !next.proofs || typeof next.proofs !== "object" || Array.isArray(next.proofs)) {
+    throw new ReleaseError("ACCESS_STATE_INVALID", "permission update failed schema validation");
+  }
+  if (![...next.deletedIds, ...next.revokedIds].every((id) => typeof id === "string" && id.trim())) {
+    throw new ReleaseError("ACCESS_STATE_INVALID", "permission update has an invalid id");
+  }
+  if (!Object.values(next.proofs).every((v) => v === "verified" || v === "unknown")) {
+    throw new ReleaseError("ACCESS_STATE_INVALID", "permission update has an invalid proof");
+  }
+}
+
 export async function publishAccessState(
   storage: BrainStorage,
   next: Omit<AccessDeletionState, "schema" | "version">,
 ): Promise<AccessDeletionState> {
+  assertAccessUpdate(next);
   const current = await loadLatestAccessState(storage);
   const state: AccessDeletionState = {
     schema: ACCESS_SCHEMA,
@@ -381,6 +430,7 @@ export async function publishAccessState(
     revokedIds: [...new Set(next.revokedIds)].sort(),
     proofs: { ...next.proofs },
   };
+  assertAccessUpdate(state);
   await storage.create(accessName(state.version), utf8Bytes(canonicalJson(state)));
   return state;
 }
@@ -404,17 +454,23 @@ async function loadLatestStoredRelease(
 ): Promise<ValidatedRelease | null> {
   const versions = await discoverManifestVersions(storage);
 
-  for (const version of versions) {
-    const name = manifestName(version);
-    try {
-      const parsed = await readJson(storage, name);
-      if (!isManifest(parsed) || parsed.version !== version) continue;
-      return await validateManifest(storage, parsed);
-    } catch (err) {
-      if (err instanceof InjectedFailureError) throw err;
+  if (versions.length === 0) return null;
+  const version = versions[0]!;
+  const name = manifestName(version);
+  try {
+    const parsed = await readJson(storage, name);
+    if (!isManifest(parsed) || parsed.version !== version) {
+      throw new ReleaseError("VERIFY_FAILED", `newest manifest ${name} is invalid`);
     }
+    return await validateManifest(storage, parsed);
+  } catch (err) {
+    if (err instanceof InjectedFailureError) throw err;
+    if (err instanceof ReleaseError) throw err;
+    throw new ReleaseError(
+      "VERIFY_FAILED",
+      `newest release ${name} is damaged; refusing fallback to older material`,
+    );
   }
-  return null;
 }
 
 /**
@@ -693,6 +749,12 @@ export async function rollbackRelease(
   const target = await validateManifest(storage, targetManifest);
 
   const latest = await loadLatestStoredRelease(storage);
+  if (latest && widensRestrictions(target.entries, latest.entries)) {
+    throw new ReleaseError(
+      "INVALID",
+      "rollback would undo a deletion, withdrawal, lost verification, or narrower audience",
+    );
+  }
   const listedMax = await listedMaxManifestVersion(storage);
   const nextVersion = Math.max(listedMax, latest?.manifest.version ?? 0) + 1;
   const manifest: ReleaseManifest = {

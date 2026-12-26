@@ -141,9 +141,7 @@ describe("safe index releases", () => {
     await publishRelease(store, [entry("a", "one")]);
     await publishRelease(store, [entry("b", "two")]);
     store.corruptForTest(manifestName(2), new TextEncoder().encode("{not-json"));
-    const latest = await loadLatestRelease(store);
-    expect(latest?.manifest.version).toBe(1);
-    expect(latest?.entries.map((e) => e.id)).toEqual(["a"]);
+    await expect(loadLatestRelease(store)).rejects.toMatchObject({ code: "VERIFY_FAILED" });
   });
 
   it("recovers a committed release when folder listing is eventually consistent", async () => {
@@ -164,8 +162,7 @@ describe("safe index releases", () => {
     await expect(loadLatestRelease(store)).rejects.toBeTruthy();
     store.clearInjection();
     store.corruptForTest(manifestName(2), new TextEncoder().encode("{bad"));
-    const fallback = await loadLatestRelease(store);
-    expect(fallback?.manifest.version).toBe(1);
+    await expect(loadLatestRelease(store)).rejects.toMatchObject({ code: "VERIFY_FAILED" });
   });
 
   it("is idempotent when the same entries are published again", async () => {

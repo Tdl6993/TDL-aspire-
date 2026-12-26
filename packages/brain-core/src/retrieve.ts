@@ -155,6 +155,23 @@ function numOr(value: string | undefined, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+const STRICT_ISO =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function timestampIssue(value: string | null, nowIso: string): string | null {
+  if (!value) return "source date is unknown";
+  if (!STRICT_ISO.test(value) || !Number.isFinite(Date.parse(value))) {
+    return "source date is ambiguous";
+  }
+  if (!STRICT_ISO.test(nowIso) || !Number.isFinite(Date.parse(nowIso))) {
+    return "source date is ambiguous";
+  }
+  if (Date.parse(value) > Date.parse(nowIso)) {
+    return "source check is in the future";
+  }
+  return null;
+}
+
 function daysBetween(fromIso: string, toIso: string): number {
   const from = Date.parse(fromIso);
   const to = Date.parse(toIso);
@@ -174,15 +191,15 @@ export function freshnessReason(
   if (record.operational || OPERATIONAL_QUERY.test(query)) {
     return "operational fact needs a narrow live lookup";
   }
-  if (!record.checkedAt) {
-    return "source date is unknown";
-  }
-  if (record.daily && hoursBetween(record.checkedAt, nowIso) > DAILY_FRESHNESS_HOURS) {
-    return `daily source checked ${record.checkedAt} exceeds the 36-hour freshness cap`;
+  const stamp = timestampIssue(record.checkedAt, nowIso);
+  if (stamp) return stamp;
+  const checkedAt = record.checkedAt as string;
+  if (record.daily && hoursBetween(checkedAt, nowIso) > DAILY_FRESHNESS_HOURS) {
+    return `daily source checked ${checkedAt} exceeds the 36-hour freshness cap`;
   }
   const limit = record.operational ? OPERATIONAL_STALE_DAYS : record.staleAfterDays;
-  if (daysBetween(record.checkedAt, nowIso) > limit) {
-    return `source checked ${record.checkedAt} is stale`;
+  if (daysBetween(checkedAt, nowIso) > limit) {
+    return `source checked ${checkedAt} is stale`;
   }
   return null;
 }

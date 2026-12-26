@@ -154,7 +154,10 @@ export function ledgerCounts(state: LedgerState): LedgerCounts {
     searchable: n(counted.searchable, rows.filter((r) => r.searchable).length),
     persisted: n(counted.persisted, rows.filter((r) => r.terminal === "persisted").length),
     excluded: n(counted.excluded, rows.filter((r) => r.terminal === "excluded").length),
-    unresolved: n(counted.unresolved, rows.filter((r) => r.terminal === "unresolved").length),
+    unresolved: n(
+      counted.unresolved,
+      rows.filter((r) => r.terminal === "unresolved" || r.status === "in_flight" || r.unresolved).length,
+    ),
   };
 }
 
@@ -482,8 +485,10 @@ export function markInFlight(state: LedgerState, id: string, now: string): void 
   }
   rec.attempt = (rec.attempt ?? 0) + 1;
   rec.status = "in_flight";
-  rec.unresolved = false;
+  rec.unresolved = true;
+  rec.terminal = rec.terminal === "persisted" || rec.terminal === "excluded" ? rec.terminal : null;
   rec.updatedAt = now;
+  state.counted.unresolved = true;
 }
 
 export function assertReplayAllowed(state: LedgerState, id: string): void {
