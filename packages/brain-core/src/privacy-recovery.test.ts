@@ -7,6 +7,7 @@ import {
   publishRelease,
   rollbackRelease,
 } from "./releases/protocol.js";
+import { applyAccessOverlay, currentEntries } from "./releases/access.js";
 import type { IndexEntry } from "./releases/types.js";
 import { retrieve } from "./retrieve.js";
 import {
@@ -172,5 +173,60 @@ describe("ledger interrupted save and out-of-order evidence", () => {
     expect(JSON.stringify(state)).toBe(before);
     expect(state.originals["order-1"]?.attempt).toBe(2);
     expect(state.dailyAccepted["2026-12-26"]).toEqual(["order-1"]);
+  });
+});
+
+describe("current source and access evidence", () => {
+  it("does not restore an unverified revision from an earlier positive access record", async () => {
+    const store = new MemoryStorage();
+    await publishRelease(store, [entry("lilac")]);
+    await publishAccessState(store, {
+      deletedIds: [], revokedIds: [], proofs: { lilac: "verified" },
+    });
+    const current = entry("lilac", { baseRevision: 1, proof: "unknown" });
+    const changed = await publishRelease(store, [current]);
+    const repeated = await publishRelease(store, [current]);
+    expect(repeated.idempotent).toBe(true);
+    const latest = await loadLatestRelease(store);
+    for (const release of [changed.release, repeated.release, latest]) {
+      expect(release?.entries[0]?.proof).toBe("unknown");
+      for (const caller of ["team", "owner"] as const) {
+        const result = retrieve(
+          { entries: release!.entries },
+          { caller, query: "lilac", now: "2026-12-18T13:00:00Z" },
+        );
+        expect(result.hits).toHaveLength(0);
+      }
+    }
+  });
+
+  it("requires both proofs and respects deletion, revocation and audience", () => {
+    const cases = ["verified", "unknown", undefined] as const;
+    let checked = 0;
+    for (const audience of ["team", "owner", "unknown"] as const) {
+      for (const proof of cases) {
+        for (const recorded of cases) {
+          for (const restriction of ["none", "deleted", "revoked"]) {
+            const entries = currentEntries(applyAccessOverlay([entry("lilac", { audience, proof })], {
+              schema: "tdl-brain-access/v1",
+              version: 1,
+              proofs: recorded ? { lilac: recorded } : {},
+              deletedIds: restriction === "deleted" ? ["lilac"] : [],
+              revokedIds: restriction === "revoked" ? ["lilac"] : [],
+            }));
+            for (const caller of ["team", "owner"] as const) {
+              const allowed = restriction === "none" && proof === "verified" &&
+                recorded === "verified" && (audience === "team" || audience === caller);
+              const result = retrieve(
+                { entries }, { caller, query: "lilac", now: "2026-12-18T13:00:00Z" },
+              );
+              expect(result.hits).toHaveLength(allowed ? 1 : 0);
+              checked++;
+            }
+          }
+        }
+      }
+    }
+    expect(checked).toBe(162);
   });
 });

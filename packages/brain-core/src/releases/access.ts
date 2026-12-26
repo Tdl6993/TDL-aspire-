@@ -26,9 +26,12 @@ export function applyAccessOverlay(
 
   return entries.map((raw) => {
     const entry = normalizeEntry(raw);
-    const proof: ProofState = state && state.version > 0
-      ? normalizeProof(proofs[entry.id])
-      : normalizeProof(entry.proof);
+    // Current access evidence may restrict the entry. It cannot upgrade it.
+    const proof: ProofState =
+      normalizeProof(entry.proof) === "verified" &&
+      (!state || state.version === 0 || normalizeProof(proofs[entry.id]) === "verified")
+        ? "verified"
+        : "unknown";
     const isDeleted = Boolean(entry.deleted) || deleted.has(entry.id);
     const isRevoked = Boolean(entry.accessRevoked) || revoked.has(entry.id);
     return {
