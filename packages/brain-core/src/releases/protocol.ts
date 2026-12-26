@@ -623,7 +623,11 @@ export async function commitRelease(
   const sha256 = sha256Hex(bytes);
 
   if (latest && latest.indexSha256 === sha256) {
-    return { release: await overlayRelease(storage, latest), rebuilt: false, idempotent: true };
+    const current = await loadLatestRelease(storage);
+    if (!current) {
+      throw new ReleaseError("NO_RELEASE", "committed state could not be read back");
+    }
+    return { release: current, rebuilt: false, idempotent: true };
   }
 
   const refs = await ensureReleaseObjects(storage, entries);
@@ -673,11 +677,11 @@ export async function commitRelease(
     throw err;
   }
 
+  // Re-read committed state. If a later writer narrowed access, return that
+  // current release rather than this publisher's superseded copy.
   const committed = await loadLatestRelease(storage);
-  if (!committed || committed.manifest.version !== nextVersion) {
-    const parsed = (await readJson(storage, manifestName(nextVersion))) as ReleaseManifest;
-    const validated = await validateManifest(storage, parsed);
-    return { release: await overlayRelease(storage, validated), rebuilt: false, idempotent: false };
+  if (!committed) {
+    throw new ReleaseError("NO_RELEASE", "committed state could not be read back");
   }
   return { release: committed, rebuilt: false, idempotent: false };
 }
@@ -749,14 +753,23 @@ export async function rollbackRelease(
   const target = await validateManifest(storage, targetManifest);
 
   const latest = await loadLatestStoredRelease(storage);
+  const checkedVersion = latest?.manifest.version ?? 0;
   if (latest && widensRestrictions(target.entries, latest.entries)) {
     throw new ReleaseError(
       "INVALID",
       "rollback would undo a deletion, withdrawal, lost verification, or narrower audience",
     );
   }
-  const listedMax = await listedMaxManifestVersion(storage);
-  const nextVersion = Math.max(listedMax, latest?.manifest.version ?? 0) + 1;
+
+  // Reserve only the direct successor of the version that was checked.
+  const beforeReserve = await loadLatestStoredRelease(storage);
+  if ((beforeReserve?.manifest.version ?? 0) !== checkedVersion) {
+    throw new ReleaseError(
+      "STALE_BASE",
+      "rollback base moved after the restriction check",
+    );
+  }
+  const nextVersion = checkedVersion + 1;
   const manifest: ReleaseManifest = {
     schema: MANIFEST_SCHEMA,
     version: nextVersion,
@@ -769,10 +782,48 @@ export async function rollbackRelease(
     review: target.manifest.review,
     carriedForwardCount: target.entries.length,
   };
-  await writeManifest(storage, manifest);
+  try {
+    await writeManifest(storage, manifest);
+  } catch (err) {
+    if (err instanceof AlreadyExistsError) {
+      throw new ReleaseError(
+        "CONFLICT",
+        `rollback successor ${manifestName(nextVersion)} already exists`,
+      );
+    }
+    throw err;
+  }
+
+  const written = await readJson(storage, manifestName(nextVersion));
+  if (
+    !isManifest(written) ||
+    written.version !== nextVersion ||
+    written.kind !== "rollback" ||
+    written.rollbackOf !== targetVersion ||
+    written.index.sha256 !== target.manifest.index.sha256 ||
+    written.search.sha256 !== target.manifest.search.sha256 ||
+    written.review.sha256 !== target.manifest.review.sha256
+  ) {
+    throw new ReleaseError("VERIFY_FAILED", "rollback manifest read-back did not match");
+  }
+  await validateManifest(storage, written);
+
+  const after = await loadLatestStoredRelease(storage);
+  if (!after || after.manifest.version !== nextVersion) {
+    throw new ReleaseError(
+      "STALE_BASE",
+      "rollback was superseded before it could be returned",
+    );
+  }
+  if (widensRestrictions(target.entries, after.entries)) {
+    throw new ReleaseError(
+      "INVALID",
+      "rollback would undo a deletion, withdrawal, lost verification, or narrower audience",
+    );
+  }
   const loaded = await loadLatestRelease(storage);
-  if (!loaded) {
-    throw new ReleaseError("NO_RELEASE", "rollback manifest did not validate");
+  if (!loaded || loaded.manifest.version !== nextVersion) {
+    throw new ReleaseError("NO_RELEASE", "rollback committed state could not be read back");
   }
   return loaded;
 }
