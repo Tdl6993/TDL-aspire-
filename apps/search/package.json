@@ -1,0 +1,15 @@
+{
+  "name": "@tdl/brain-search",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Private TDL Brain search UI over the shared @tdl/brain-core retrieval path",
+  "type": "module",
+  "scripts": {
+    "dev": "node src/server.js",
+    "start": "node src/server.js",
+    "test": "node --test src/*.test.js"
+  },
+  "dependencies": {
+    "@tdl/brain-core": "*"
+  }
+}

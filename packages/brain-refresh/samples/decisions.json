@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "note": "Explicit approved_sops list only — never infer approval from a filename named approved.",
+  "approved_sops": [
+    {
+      "id": "rain",
+      "title": "Rain day SOP",
+      "effective": "2027-01-04",
+      "owner": "Ops",
+      "source_decision": "ops-rain-2027-01",
+      "summary": "When precipitation is forecast or active for outdoor or yard-adjacent jobs: check morning weather, confirm rain gear, notify customer if slip >2h, log desk note (no financials)."
+    },
+    {
+      "id": "vehicle-w9-coi",
+      "title": "Vehicle / W9 / COI checklist",
+      "effective": "unknown",
+      "owner": "Ops / Accounting",
+      "source_decision": "ops-vehicle-w9-coi-2026-12-10",
+      "summary": "Decision logged 2026-12-10. Required before ready: current W-9, COI meeting TDL minimums, vehicle registration/insurance if driving for TDL. Effective date of underlying policy is unknown — treat as in force until superseded."
+    }
+  ]
+}

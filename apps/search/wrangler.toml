@@ -1,0 +1,21 @@
+name = "tdl-brain-search"
+main = "src/worker.js"
+compatibility_date = "2024-12-01"
+
+# Private / team only. Do not set workers.dev public without auth.
+# workers_dev = false
+
+[vars]
+APP_NAME = "TDL Brain"
+
+# Import HTML UI as a text module.
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true
+
+# Placeholder for a future R2 binding of the live brain store.
+# Uncomment and bind a bucket when fixtures are replaced:
+# [[r2_buckets]]
+# binding = "BRAIN_PAGES"
+# bucket_name = "tdl-brain-pages"

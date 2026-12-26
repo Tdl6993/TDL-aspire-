@@ -1,0 +1,9 @@
+[
+  {
+    "id": "live-dispatch",
+    "queryIncludes": ["crews", "dispatched", "morning"],
+    "answer": "Live board: Cedar crew is on Lot 14 and Pine crew is on Lot 22. Fictional fixture only.",
+    "checkedAt": "2026-12-24T11:30:00.000Z",
+    "audience": "team"
+  }
+]
