@@ -11,7 +11,9 @@
       "authority": "approved",
       "audience": "team",
       "kind": "historical",
-      "staleAfterDays": 400
+      "staleAfterDays": 400,
+      "revision": 1,
+      "proof": "verified"
     },
     {
       "id": "idx-dispatch-board",
@@ -23,7 +25,9 @@
       "audience": "team",
       "kind": "operational",
       "operational": true,
-      "staleAfterDays": 1
+      "staleAfterDays": 1,
+      "revision": 1,
+      "proof": "verified"
     },
     {
       "id": "idx-owner-worksheet",
@@ -33,7 +37,9 @@
       "checkedAt": "2026-12-20T11:00:00.000Z",
       "authority": "decision",
       "audience": "owner",
-      "kind": "document"
+      "kind": "document",
+      "revision": 1,
+      "proof": "verified"
     },
     {
       "id": "idx-unknown-audience",
@@ -43,7 +49,9 @@
       "checkedAt": "2026-12-20T11:00:00.000Z",
       "authority": "unverified",
       "audience": "unknown",
-      "kind": "document"
+      "kind": "document",
+      "revision": 1,
+      "proof": "verified"
     },
     {
       "id": "idx-mulch-depth",
@@ -53,7 +61,9 @@
       "checkedAt": "2026-12-18T11:00:00.000Z",
       "authority": "approved",
       "audience": "team",
-      "kind": "sop"
+      "kind": "sop",
+      "revision": 1,
+      "proof": "verified"
     }
   ]
 }

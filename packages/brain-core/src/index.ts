@@ -58,6 +58,8 @@ export type {
   ReleaseManifest,
   ValidatedRelease,
   AuthorityLevel,
+  AccessDeletionState,
+  ProofState,
 } from "./releases/types.js";
 export { ReleaseError } from "./releases/types.js";
 export {
@@ -67,6 +69,8 @@ export {
   rollbackRelease,
   mergeEntries,
   validateManifest,
+  publishAccessState,
+  loadLatestAccessState,
 } from "./releases/protocol.js";
 
 export type {
@@ -84,6 +88,7 @@ export {
   notFoundMessage,
   reportToRecord,
   entryToRecord,
+  DAILY_FRESHNESS_HOURS,
 } from "./retrieve.js";
 
 export type {

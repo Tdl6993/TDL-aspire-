@@ -19,6 +19,10 @@ export interface ReportDoc {
   kind?: string;
   staleAfterDays?: number;
   operational?: boolean;
+  proof?: "verified" | "unknown";
+  daily?: boolean;
+  deleted?: boolean;
+  accessRevoked?: boolean;
 }
 
 export interface KnowledgeRecord {
@@ -32,6 +36,10 @@ export interface KnowledgeRecord {
   kind: string;
   staleAfterDays: number;
   operational: boolean;
+  proof: "verified" | "unknown";
+  daily: boolean;
+  deleted: boolean;
+  accessRevoked: boolean;
 }
 
 export interface RetrieveHit {
@@ -45,6 +53,7 @@ export interface RetrieveHit {
   score: number;
   liveLookupNeeded: boolean;
   liveLookupReason: string | null;
+  current: boolean;
 }
 
 export interface GapRecord {
@@ -82,6 +91,7 @@ export interface RetrieveCorpus {
 
 const DEFAULT_STALE_DAYS = 14;
 const OPERATIONAL_STALE_DAYS = 1;
+export const DAILY_FRESHNESS_HOURS = 36;
 
 const OPERATIONAL_QUERY =
   /\b(today|tonight|this morning|right now|currently|dispatch(?:ed)?|on[- ]call|open desk|crew(?:s)? (?:are|is)|live)\b/i;
@@ -109,6 +119,15 @@ export function reportToRecord(report: ReportDoc): KnowledgeRecord {
       report.operational ??
       (attrs.operational === "true" ||
         (report.kind || attrs.kind) === "operational"),
+    proof: report.proof === "verified" || attrs.proof === "verified" ? "verified" : "unknown",
+    daily:
+      report.daily ??
+      (attrs.daily === "true" ||
+        String(report.source || attrs.source || `report:${report.path || report.id}`).startsWith(
+          "report:",
+        )),
+    deleted: Boolean(report.deleted) || attrs.deleted === "true",
+    accessRevoked: Boolean(report.accessRevoked) || attrs.accessRevoked === "true",
   };
 }
 
@@ -124,6 +143,10 @@ export function entryToRecord(entry: IndexEntry): KnowledgeRecord {
     kind: entry.kind,
     staleAfterDays: entry.staleAfterDays ?? DEFAULT_STALE_DAYS,
     operational: Boolean(entry.operational) || entry.kind === "operational",
+    proof: entry.proof === "verified" ? "verified" : "unknown",
+    daily: Boolean(entry.daily) || String(entry.source ?? "").startsWith("report:"),
+    deleted: Boolean(entry.deleted),
+    accessRevoked: Boolean(entry.accessRevoked),
   };
 }
 
@@ -139,6 +162,10 @@ function daysBetween(fromIso: string, toIso: string): number {
   return (to - from) / (24 * 60 * 60 * 1000);
 }
 
+function hoursBetween(fromIso: string, toIso: string): number {
+  return daysBetween(fromIso, toIso) * 24;
+}
+
 export function freshnessReason(
   record: KnowledgeRecord,
   query: string,
@@ -150,11 +177,20 @@ export function freshnessReason(
   if (!record.checkedAt) {
     return "source date is unknown";
   }
+  if (record.daily && hoursBetween(record.checkedAt, nowIso) > DAILY_FRESHNESS_HOURS) {
+    return `daily source checked ${record.checkedAt} exceeds the 36-hour freshness cap`;
+  }
   const limit = record.operational ? OPERATIONAL_STALE_DAYS : record.staleAfterDays;
   if (daysBetween(record.checkedAt, nowIso) > limit) {
     return `source checked ${record.checkedAt} is stale`;
   }
   return null;
+}
+
+function visibleRecord(record: KnowledgeRecord, caller: unknown): boolean {
+  if (record.deleted || record.accessRevoked) return false;
+  if (record.proof !== "verified") return false;
+  return visibleToCaller(record.audience, caller);
 }
 
 function publicAudience(audience: IndexEntry["audience"]): "team" | "owner" {
@@ -180,7 +216,7 @@ export function retrieve(
   const records: KnowledgeRecord[] = [
     ...(corpus.entries ?? []).map(entryToRecord),
     ...(corpus.reports ?? []).map(reportToRecord),
-  ].filter((record) => visibleToCaller(record.audience, caller));
+  ].filter((record) => visibleRecord(record, caller));
 
   const scored = records
     .map((record) => ({
@@ -207,6 +243,7 @@ export function retrieve(
       score,
       liveLookupNeeded: reason !== null,
       liveLookupReason: reason,
+      current: reason === null,
     };
   });
 
@@ -273,6 +310,6 @@ export function getRecord(
   ];
   const found = records.find((r) => r.id === id);
   if (!found) return null;
-  if (!visibleToCaller(found.audience, role)) return null;
+  if (!visibleRecord(found, role)) return null;
   return found;
 }

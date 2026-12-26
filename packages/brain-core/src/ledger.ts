@@ -25,6 +25,8 @@ export type OriginalStatus =
   | "unresolved"
   | "in_flight";
 
+export type TerminalOutcome = "persisted" | "excluded" | "unresolved";
+
 export interface LedgerCounts {
   totalOriginals: Count;
   readableOriginals: Count;
@@ -48,6 +50,8 @@ export interface OriginalRecord {
   persisted: boolean;
   excluded: boolean;
   unresolved: boolean;
+  terminal: TerminalOutcome | null;
+  admitted: boolean;
   firstSeenDay: string;
   updatedAt: string;
   checkNote?: string;
@@ -69,9 +73,24 @@ export interface LedgerState {
   };
 }
 
+export interface UncertainObservation {
+  verifiedReadback?: boolean;
+  disposition?: "persisted" | "excluded" | "absent";
+  persisted?: boolean;
+  searchable?: boolean;
+  note?: string;
+}
+
 export class LedgerError extends Error {
   constructor(
-    readonly code: "BATCH_TOO_LARGE" | "DAILY_LIMIT" | "ALREADY_FINISHED" | "CHECK_REQUIRED",
+    readonly code:
+      | "BATCH_TOO_LARGE"
+      | "DAILY_LIMIT"
+      | "ALREADY_FINISHED"
+      | "CHECK_REQUIRED"
+      | "DUPLICATE_ADMISSION"
+      | "TERMINAL_CONFLICT"
+      | "EVIDENCE_REQUIRED",
     message: string,
   ) {
     super(message);
@@ -126,9 +145,9 @@ export function ledgerCounts(state: LedgerState): LedgerCounts {
     eligible: n(counted.eligible, rows.filter((r) => r.eligible === true).length),
     screened: n(counted.screened, rows.filter((r) => r.screened).length),
     searchable: n(counted.searchable, rows.filter((r) => r.searchable).length),
-    persisted: n(counted.persisted, rows.filter((r) => r.persisted).length),
-    excluded: n(counted.excluded, rows.filter((r) => r.excluded).length),
-    unresolved: n(counted.unresolved, rows.filter((r) => r.unresolved).length),
+    persisted: n(counted.persisted, rows.filter((r) => r.terminal === "persisted").length),
+    excluded: n(counted.excluded, rows.filter((r) => r.terminal === "excluded").length),
+    unresolved: n(counted.unresolved, rows.filter((r) => r.terminal === "unresolved").length),
   };
 }
 
@@ -146,6 +165,8 @@ function touch(state: LedgerState, id: string, now: string): OriginalRecord {
     persisted: false,
     excluded: false,
     unresolved: false,
+    terminal: null,
+    admitted: false,
     firstSeenDay: newYorkDay(now),
     updatedAt: now,
   };
@@ -154,22 +175,50 @@ function touch(state: LedgerState, id: string, now: string): OriginalRecord {
 }
 
 export function isFinished(record: OriginalRecord): boolean {
-  return TERMINAL.includes(record.status) || record.persisted || record.excluded;
+  return (
+    TERMINAL.includes(record.status) ||
+    record.terminal === "persisted" ||
+    record.terminal === "excluded"
+  );
 }
 
 export function isUncertain(record: OriginalRecord): boolean {
-  return UNCERTAIN.includes(record.status) || record.unresolved;
+  return UNCERTAIN.includes(record.status) || record.unresolved || record.terminal === "unresolved";
+}
+
+function cloneState(state: LedgerState): LedgerState {
+  return {
+    originals: Object.fromEntries(
+      Object.entries(state.originals).map(([id, rec]) => [id, { ...rec }]),
+    ),
+    dailyAccepted: Object.fromEntries(
+      Object.entries(state.dailyAccepted).map(([day, ids]) => [day, [...ids]]),
+    ),
+    counted: { ...state.counted },
+  };
+}
+
+function commitState(target: LedgerState, next: LedgerState): void {
+  target.originals = next.originals;
+  target.dailyAccepted = next.dailyAccepted;
+  target.counted = next.counted;
 }
 
 /**
- * Accept a batch of unique original ids. Finished work is skipped.
- * Uncertain items must be checked before they can be replayed.
+ * Accept a batch of unique original ids. The whole batch is validated before
+ * any row or admission count is mutated. Duplicate admission before
+ * disposition is deduped.
  */
 export function acceptBatch(
   state: LedgerState,
   originalIds: string[],
   now: string,
-): { accepted: string[]; skippedFinished: string[]; needsCheck: string[] } {
+): {
+  accepted: string[];
+  skippedFinished: string[];
+  skippedDuplicate: string[];
+  needsCheck: string[];
+} {
   if (originalIds.length > MAX_BATCH_SIZE) {
     throw new LedgerError(
       "BATCH_TOO_LARGE",
@@ -182,7 +231,9 @@ export function acceptBatch(
   const unique = [...new Set(originalIds)];
   const accepted: string[] = [];
   const skippedFinished: string[] = [];
+  const skippedDuplicate: string[] = [];
   const needsCheck: string[] = [];
+  const toAdmit: string[] = [];
 
   for (const id of unique) {
     const existing = state.originals[id];
@@ -194,49 +245,96 @@ export function acceptBatch(
       needsCheck.push(id);
       continue;
     }
-    if (!acceptedToday.has(id) && acceptedToday.size >= MAX_DAILY_ORIGINALS) {
-      throw new LedgerError(
-        "DAILY_LIMIT",
-        `daily unique original limit ${MAX_DAILY_ORIGINALS} reached for ${day}`,
-      );
+    if (existing?.admitted) {
+      skippedDuplicate.push(id);
+      continue;
     }
-    const rec = touch(state, id, now);
-    rec.status = rec.status === "unknown" ? "discovered" : rec.status;
-    rec.updatedAt = now;
     if (!acceptedToday.has(id)) {
       acceptedToday.add(id);
     }
+    toAdmit.push(id);
     accepted.push(id);
   }
 
-  state.dailyAccepted[day] = [...acceptedToday];
-  state.counted.totalOriginals = true;
-  return { accepted, skippedFinished, needsCheck };
+  if (acceptedToday.size > MAX_DAILY_ORIGINALS) {
+    throw new LedgerError(
+      "DAILY_LIMIT",
+      `daily unique original limit ${MAX_DAILY_ORIGINALS} reached for ${day}`,
+    );
+  }
+
+  const next = cloneState(state);
+  for (const id of toAdmit) {
+    const rec = touch(next, id, now);
+    rec.admitted = true;
+    rec.status = rec.status === "unknown" ? "discovered" : rec.status;
+    rec.updatedAt = now;
+  }
+  next.dailyAccepted[day] = [...acceptedToday];
+  next.counted.totalOriginals = true;
+  commitState(state, next);
+  return { accepted, skippedFinished, skippedDuplicate, needsCheck };
 }
 
-/** Inspect an uncertain item before any replay. */
+function hasAffirmativeEvidence(observation: UncertainObservation | null | undefined): boolean {
+  if (!observation) return false;
+  if (observation.verifiedReadback !== true) return false;
+  if (observation.disposition === "persisted" || observation.disposition === "excluded" || observation.disposition === "absent") {
+    return true;
+  }
+  return observation.persisted === true || observation.persisted === false;
+}
+
+function setTerminal(rec: OriginalRecord, outcome: TerminalOutcome): void {
+  if (rec.terminal && rec.terminal !== outcome) {
+    throw new LedgerError(
+      "TERMINAL_CONFLICT",
+      `original ${rec.id} already has terminal outcome ${rec.terminal}`,
+    );
+  }
+  rec.terminal = outcome;
+  rec.persisted = outcome === "persisted";
+  rec.excluded = outcome === "excluded";
+  rec.unresolved = outcome === "unresolved";
+  rec.status = outcome;
+}
+
+/** Inspect an uncertain item before any replay. Empty observations keep it held. */
 export function checkUncertain(
   state: LedgerState,
   id: string,
-  observation: { persisted?: boolean; searchable?: boolean; note?: string },
+  observation: UncertainObservation,
   now: string,
 ): OriginalRecord {
   const rec = state.originals[id];
   if (!rec) {
     throw new LedgerError("CHECK_REQUIRED", `unknown original ${id} must be discovered first`);
   }
-  rec.checkNote = observation.note ?? "checked";
   rec.updatedAt = now;
-  if (observation.persisted) {
-    rec.persisted = true;
+  if (!hasAffirmativeEvidence(observation)) {
+    rec.checkNote = observation?.note ?? "empty observation; remains uncertain";
+    rec.unresolved = true;
+    rec.status = rec.status === "in_flight" ? "in_flight" : "unresolved";
+    rec.terminal = rec.terminal === "persisted" || rec.terminal === "excluded" ? rec.terminal : "unresolved";
+    state.counted.unresolved = true;
+    return rec;
+  }
+
+  rec.checkNote = observation.note ?? "verified readback";
+  if (observation.disposition === "persisted" || observation.persisted === true) {
+    setTerminal(rec, "persisted");
     rec.searchable = observation.searchable ?? rec.searchable;
-    rec.status = "persisted";
-    rec.unresolved = false;
     state.counted.persisted = true;
     if (rec.searchable) state.counted.searchable = true;
     return rec;
   }
+  if (observation.disposition === "excluded") {
+    setTerminal(rec, "excluded");
+    state.counted.excluded = true;
+    return rec;
+  }
   rec.unresolved = false;
+  rec.terminal = null;
   rec.status = rec.readable ? "readable" : "discovered";
   return rec;
 }
@@ -284,10 +382,8 @@ export function markSearchable(state: LedgerState, id: string, now: string): voi
 
 export function markPersisted(state: LedgerState, id: string, now: string): void {
   const rec = touch(state, id, now);
-  rec.persisted = true;
+  setTerminal(rec, "persisted");
   rec.searchable = true;
-  rec.status = "persisted";
-  rec.unresolved = false;
   rec.updatedAt = now;
   state.counted.persisted = true;
   state.counted.searchable = true;
@@ -295,17 +391,14 @@ export function markPersisted(state: LedgerState, id: string, now: string): void
 
 export function markExcluded(state: LedgerState, id: string, now: string): void {
   const rec = touch(state, id, now);
-  rec.excluded = true;
-  rec.status = "excluded";
-  rec.unresolved = false;
+  setTerminal(rec, "excluded");
   rec.updatedAt = now;
   state.counted.excluded = true;
 }
 
 export function markUnresolved(state: LedgerState, id: string, now: string): void {
   const rec = touch(state, id, now);
-  rec.unresolved = true;
-  rec.status = "unresolved";
+  setTerminal(rec, "unresolved");
   rec.updatedAt = now;
   state.counted.unresolved = true;
 }

@@ -8,7 +8,7 @@ describe("unified retrieval", () => {
     const result = retrieve(fixtures, {
       query: "mulch depth",
       caller: "team",
-      now: "2026-12-20T12:00:00.000Z",
+      now: "2026-12-19T12:00:00.000Z",
     });
     expect(result.searchedBrainFirst).toBe(true);
     expect(result.hits.length).toBeGreaterThan(0);

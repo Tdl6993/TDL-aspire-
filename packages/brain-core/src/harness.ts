@@ -219,7 +219,7 @@ export const HARNESS_CASES: HarnessCase[] = [
     id: "historical-rain-notice",
     question: "On 2026-03-12 what notice did the rain-day SOP require before slipping outdoor work?",
     caller: "team",
-    asOf: "2026-03-15T12:00:00.000Z",
+    asOf: "2026-03-13T10:00:00.000Z",
     kind: "historical",
   },
   {

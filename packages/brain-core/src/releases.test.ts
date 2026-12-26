@@ -24,6 +24,8 @@ function entry(id: string, body: string): IndexEntry {
     authority: "approved",
     audience: "team",
     kind: "document",
+    revision: 1,
+    proof: "verified",
   };
 }
 
@@ -87,10 +89,11 @@ describe("safe index releases", () => {
     await expect(
       commitRelease(store, [entry("b", "two")], { expectedBaseVersion: null }),
     ).rejects.toMatchObject({ code: "STALE_BASE" });
-    const rebuilt = await publishRelease(store, [entry("b", "two")], {
-      expectedBaseVersion: null,
-    });
-    expect(rebuilt.rebuilt).toBe(true);
+    await expect(
+      publishRelease(store, [entry("b", "two")], { expectedBaseVersion: null }),
+    ).rejects.toMatchObject({ code: "STALE_BASE" });
+    const rebuilt = await publishRelease(store, [entry("b", "two")]);
+    expect(rebuilt.rebuilt).toBe(false);
     expect(rebuilt.release.entries.map((e) => e.id).sort()).toEqual(["a", "b"]);
   });
 

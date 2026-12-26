@@ -30,8 +30,10 @@ Storage is create-only: create a new name, read, list. No overwrite.
 - Each release writes a new immutable index object, reads it back, and checksums it.
 - The commit is a create-only manifest with the next number.
 - Readers take the highest manifest that fully validates. Corrupt manifests are skipped.
-- If two writers race, the loser rebuilds on the new latest release so earlier validated entries and the loser's work are kept.
-- Rollback writes a new manifest that points at earlier files.
+- If two writers race, the loser rebuilds only when the edits are disjoint and no explicit base version is pinned.
+- Each manifest binds the index plus deterministic search and review artifacts from that same verified release.
+- Rollback writes a new manifest that points at earlier files. Readers still recheck current access and deletion state.
+- Daily source reports expire after 36 hours and then require a live lookup. Missing proof is treated as unknown.
 
 The in-memory and local-folder stores can inject crashes, partial writes, and stale listings. A real OneDrive adapter is not included.
 

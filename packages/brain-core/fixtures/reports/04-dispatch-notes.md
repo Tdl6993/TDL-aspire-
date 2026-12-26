@@ -4,6 +4,7 @@ authority: operational
 checkedAt: 2026-12-01T11:00:00.000Z
 kind: operational
 operational: true
+proof: verified
 source: report:dispatch-notes
 staleAfterDays: 1
 ---

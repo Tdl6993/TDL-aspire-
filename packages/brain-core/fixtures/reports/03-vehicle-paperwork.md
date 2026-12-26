@@ -3,6 +3,7 @@ audience: team
 authority: approved
 checkedAt: 2026-12-10T12:00:00.000Z
 kind: sop
+proof: verified
 source: report:vehicle-paperwork
 ---
 # Vehicle paperwork checklist

@@ -3,6 +3,7 @@ audience: team
 authority: decision
 checkedAt: 2026-12-16T12:00:00.000Z
 kind: decision
+proof: verified
 source: report:decisions
 ---
 # Decisions

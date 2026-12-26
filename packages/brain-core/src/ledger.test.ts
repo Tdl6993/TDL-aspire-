@@ -86,7 +86,12 @@ describe("ingestion ledger", () => {
     expect(() => assertReplayAllowed(state, "done")).toThrow(/already finished/);
     expect(() => assertReplayAllowed(state, "maybe")).toThrow(/must be checked/);
 
-    checkUncertain(state, "maybe", { persisted: false, note: "not in store" }, now);
+    checkUncertain(
+      state,
+      "maybe",
+      { verifiedReadback: true, disposition: "absent", persisted: false, note: "not in store" },
+      now,
+    );
     expect(() => assertReplayAllowed(state, "maybe")).not.toThrow();
   });
 

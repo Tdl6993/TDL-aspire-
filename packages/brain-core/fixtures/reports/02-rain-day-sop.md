@@ -3,6 +3,7 @@ audience: team
 authority: approved
 checkedAt: 2026-03-12T15:00:00.000Z
 kind: historical
+proof: verified
 source: report:rain-day-sop
 staleAfterDays: 400
 ---

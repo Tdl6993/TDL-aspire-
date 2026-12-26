@@ -36,6 +36,8 @@ export async function loadFixtureReports(
       audience: (parsed.attrs.audience as ReportDoc["audience"]) || "unknown",
       kind: parsed.attrs.kind,
       operational: parsed.attrs.operational === "true" || parsed.attrs.kind === "operational",
+      proof: parsed.attrs.proof === "verified" ? "verified" : "unknown",
+      daily: true,
     });
   }
   return reports;
