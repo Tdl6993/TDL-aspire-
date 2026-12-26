@@ -309,17 +309,23 @@ async function discoverAccessVersions(storage: BrainStorage): Promise<number[]> 
   const found = new Set<number>();
   for (const file of listed) {
     const v = parseAccessVersion(file.name);
-    if (v) found.add(v);
+    if (!v) throw new ReleaseError("ACCESS_STATE_INVALID", "unrecognized access version");
+    found.add(v);
   }
-  let probe = (found.size ? Math.max(...found) : 0) + 1;
-  for (let i = 0; i < 32; i++, probe++) {
-    if (await objectExists(storage, accessName(probe))) found.add(probe);
-    else break;
-  }
-  if (found.size === 0) {
-    for (let v = 1; v <= 32; v++) {
-      if (await objectExists(storage, accessName(v))) found.add(v);
-      else break;
+  const first = (found.size ? Math.max(...found) : 0) + 1;
+  // Listing may lag. A read error is not evidence of absence, and reaching
+  // the probe bound does not prove we reached the newest version.
+  for (let i = 0; ; i++) {
+    const probe = first + i;
+    if (i >= 32 || probe > 99_999_999) {
+      throw new ReleaseError("ACCESS_STATE_INVALID", "latest access version unconfirmed");
+    }
+    try {
+      await storage.read(accessName(probe));
+      found.add(probe);
+    } catch (err) {
+      if (err instanceof NotFoundError) break;
+      throw new ReleaseError("ACCESS_STATE_INVALID", "access version probe failed");
     }
   }
   return [...found].sort((a, b) => b - a);
@@ -335,7 +341,8 @@ export async function loadLatestAccessState(
   const name = accessName(version);
   let parsed: unknown;
   try {
-    parsed = await readJson(storage, name);
+    const bytes = await storage.read(name);
+    parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch (err) {
     throw new ReleaseError(
       "ACCESS_STATE_INVALID",
@@ -350,7 +357,9 @@ export async function loadLatestAccessState(
     !Array.isArray(state.deletedIds) ||
     !Array.isArray(state.revokedIds) ||
     !state.proofs ||
-    typeof state.proofs !== "object"
+    typeof state.proofs !== "object" || Array.isArray(state.proofs) ||
+    ![...state.deletedIds, ...state.revokedIds].every((id) => typeof id === "string" && id.trim()) ||
+    !Object.values(state.proofs).every((v) => v === "verified" || v === "unknown")
   ) {
     throw new ReleaseError(
       "ACCESS_STATE_INVALID",
@@ -381,9 +390,11 @@ async function overlayRelease(
   release: ValidatedRelease,
   options: LoadOptions = {},
 ): Promise<ValidatedRelease> {
-  const access = options.accessState === undefined
-    ? await loadLatestAccessState(storage)
-    : options.accessState ?? emptyAccessState();
+  const access = await loadLatestAccessState(storage);
+  if (options.accessState !== undefined &&
+      canonicalJson(options.accessState ?? emptyAccessState()) !== canonicalJson(access)) {
+    throw new ReleaseError("STALE_BASE", "provided access snapshot differs from storage");
+  }
   const entries = currentEntries(applyAccessOverlay(release.entries, access));
   return { ...release, entries };
 }
@@ -517,6 +528,8 @@ async function writeManifest(
   storage: BrainStorage,
   manifest: ReleaseManifest,
 ): Promise<void> {
+  // Check immediately before the immutable write, as well as on readback.
+  await loadLatestAccessState(storage);
   const name = manifestName(manifest.version);
   const bytes = utf8Bytes(canonicalJson(manifest));
   await storage.create(name, bytes);
@@ -554,7 +567,7 @@ export async function commitRelease(
   const sha256 = sha256Hex(bytes);
 
   if (latest && latest.indexSha256 === sha256) {
-    return { release: latest, rebuilt: false, idempotent: true };
+    return { release: await overlayRelease(storage, latest), rebuilt: false, idempotent: true };
   }
 
   const refs = await ensureReleaseObjects(storage, entries);

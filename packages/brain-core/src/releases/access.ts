@@ -26,7 +26,7 @@ export function applyAccessOverlay(
 
   return entries.map((raw) => {
     const entry = normalizeEntry(raw);
-    const proof: ProofState = proofs[entry.id]
+    const proof: ProofState = state && state.version > 0
       ? normalizeProof(proofs[entry.id])
       : normalizeProof(entry.proof);
     const isDeleted = Boolean(entry.deleted) || deleted.has(entry.id);

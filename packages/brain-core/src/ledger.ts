@@ -53,6 +53,8 @@ export interface OriginalRecord {
   unresolved: boolean;
   terminal: TerminalOutcome | null;
   admitted: boolean;
+  /** Claim number for this shared ledger. Pre-existing records have no counter. */
+  attempt?: number;
   firstSeenDay: string;
   updatedAt: string;
   checkNote?: string;
@@ -75,6 +77,8 @@ export interface LedgerState {
 }
 
 export interface UncertainObservation {
+  /** Required after a retry to reject stale evidence from a previous claim. */
+  attempt?: number;
   verifiedReadback?: boolean;
   disposition?: "persisted" | "excluded" | "absent";
   persisted?: boolean;
@@ -285,7 +289,8 @@ function hasAffirmativeEvidence(observation: UncertainObservation | null | undef
   if (observation.disposition === "persisted" || observation.disposition === "excluded" || observation.disposition === "absent") {
     return true;
   }
-  return observation.persisted === true || observation.persisted === false;
+  // A negative flag alone cannot distinguish exclusion from absence.
+  return observation.persisted === true;
 }
 
 function contradictoryObservation(observation: UncertainObservation): string | null {
@@ -341,6 +346,18 @@ export function checkUncertain(
     throw new LedgerError("CONTRADICTORY_OBSERVATION", contradiction);
   }
 
+  if (!isUncertain(rec)) {
+    throw new LedgerError("CHECK_REQUIRED", "record is not awaiting reconciliation");
+  }
+  const attempt = rec.attempt ?? 0;
+  if ((attempt > 1 || observation?.attempt !== undefined) && observation?.attempt !== attempt) {
+    throw new LedgerError("EVIDENCE_REQUIRED", "readback must match the current attempt");
+  }
+  if (observation?.searchable === true &&
+      (observation.persisted === false || observation.disposition === "excluded" ||
+       observation.disposition === "absent")) {
+    throw new LedgerError("CONTRADICTORY_OBSERVATION", "searchable contradicts absence");
+  }
   if (!hasAffirmativeEvidence(observation)) {
     rec.checkNote = observation?.note ?? "empty observation; remains uncertain";
     rec.unresolved = true;
@@ -349,13 +366,8 @@ export function checkUncertain(
     return rec;
   }
 
-  if (!isUncertain(rec) && rec.status !== "in_flight") {
-    throw new LedgerError(
-      "CHECK_REQUIRED",
-      `original ${id} is not in an uncertain or in-flight state`,
-    );
-  }
-
+  // Only a verified result may release a previously recorded unresolved outcome.
+  if (rec.terminal === "unresolved") rec.terminal = null;
   rec.checkNote = observation.note ?? "verified readback";
   rec.updatedAt = now;
   if (observation.disposition === "persisted" || observation.persisted === true) {
@@ -372,6 +384,8 @@ export function checkUncertain(
   }
   rec.unresolved = false;
   rec.terminal = null;
+  rec.attempt = Math.max(1, attempt);
+  rec.searchable = false;
   rec.status = "retryable";
   return rec;
 }
@@ -452,6 +466,21 @@ export function markInFlight(state: LedgerState, id: string, now: string): void 
       `original ${id} is already in flight; second resume refused`,
     );
   }
+  assertReplayAllowed(state, id);
+  if (!rec.admitted) {
+    throw new LedgerError("CHECK_REQUIRED", "admit the original before starting");
+  }
+  // This is the synchronous claim on a shared LedgerState. A persistent adapter
+  // must commit the quota reservation and the claim in a single transaction.
+  const day = newYorkDay(now);
+  const accepted = state.dailyAccepted[day] ?? [];
+  if (!accepted.includes(id)) {
+    if (accepted.length >= MAX_DAILY_ORIGINALS) {
+      throw new LedgerError("DAILY_LIMIT", "daily unique original limit reached");
+    }
+    state.dailyAccepted[day] = [...accepted, id];
+  }
+  rec.attempt = (rec.attempt ?? 0) + 1;
   rec.status = "in_flight";
   rec.unresolved = false;
   rec.updatedAt = now;
