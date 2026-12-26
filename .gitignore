@@ -1,0 +1,10 @@
+node_modules/
+dist/
+data/staging/
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+coverage/
+.turbo/
+*.tsbuildinfo

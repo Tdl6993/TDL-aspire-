@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tdl-brain-refresh"
+version = "0.1.0"
+description = "Staging refresh generator for TDL Brain pages (Alex adoption kit)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+tdl-brain-refresh = "tdl_brain_refresh.refresh:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["tdl_brain_refresh*"]

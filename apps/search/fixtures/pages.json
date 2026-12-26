@@ -1,0 +1,26 @@
+[
+  {
+    "id": "index",
+    "title": "TDL Brain index",
+    "path": "index.md",
+    "body": "Private knowledge store for TDL. Agents should brain_search before acting. Sections: sops/, ops/. Fixture notice: synthetic only."
+  },
+  {
+    "id": "sops/rain",
+    "title": "Rain day SOP",
+    "path": "sops/rain.md",
+    "body": "Status approved. Effective 2027-01-04. When precipitation is forecast or active for outdoor or yard-adjacent jobs: check morning weather briefing before dispatch, confirm rain gear, call customer if outdoor work slips more than two hours, log decision in daily desk note with no financials."
+  },
+  {
+    "id": "sops/vehicle-w9-coi",
+    "title": "Vehicle / W9 / COI checklist",
+    "path": "sops/vehicle-w9-coi.md",
+    "body": "Status approved. Effective unknown (decision logged 2026-12-10). Required docs: current W-9, Certificate of Insurance meeting TDL minimums, vehicle registration and insurance if driving for TDL."
+  },
+  {
+    "id": "ops/open-desk",
+    "title": "Open desk",
+    "path": "ops/open-desk.md",
+    "body": "Fixture board for Charlie morning brief demos. Confirm rain SOP readiness, chase missing COI for vendor fixture-001, review yesterday desk notes. Staging refresh promote still pending privacy verify."
+  }
+]

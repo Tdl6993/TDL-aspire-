@@ -1,0 +1,35 @@
+{
+  "name": "@tdl/brain-mcp",
+  "version": "0.1.0",
+  "description": "TDL Brain MCP server — search, briefing, and memory over markdown pages",
+  "type": "module",
+  "bin": {
+    "tdl-brain-mcp": "./bin/tdl-brain-mcp.js"
+  },
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "start": "node bin/tdl-brain-mcp.js",
+    "start:http": "TDL_BRAIN_HTTP=1 node bin/tdl-brain-mcp.js",
+    "typecheck": "node --check src/index.js",
+    "test": "node --test src/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "@tdl/brain-core": "*",
+    "express": "^4.21.2",
+    "zod": "^3.24.2"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md"
+  ],
+  "license": "UNLICENSED",
+  "private": true
+}
