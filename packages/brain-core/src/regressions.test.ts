@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MemoryStorage } from "./storage/memory.js";
 import {
+  loadLatestAccessState,
   loadLatestRelease,
   publishAccessState,
   publishRelease,
@@ -13,10 +14,14 @@ import {
   checkUncertain,
   emptyLedger,
   ledgerCounts,
+  markEligible,
   markExcluded,
+  markInFlight,
   markPersisted,
+  markReadable,
   markUnresolved,
 } from "./ledger.js";
+import type { LedgerState } from "./ledger.js";
 import { retrieve } from "./retrieve.js";
 import { renderReviewArtifact, renderSearchArtifact } from "./releases/artifacts.js";
 import { bytesToUtf8 } from "./storage/hash.js";
@@ -212,5 +217,140 @@ describe("regression: manifest binding, rollback access, freshness", () => {
     expect(expired.hits[0]?.current).toBe(false);
     expect(expired.liveLookup.needed).toBe(true);
     expect(expired.liveLookup.reason).toMatch(/36-hour/);
+  });
+});
+
+function ledgerSnapshot(state: LedgerState, id: string): string {
+  return JSON.stringify({ rec: state.originals[id], counts: ledgerCounts(state) });
+}
+
+describe("READBACK26: ledger state machine", () => {
+  it("holds on empty observation then accepts verified persisted or excluded", () => {
+    const now = "2026-12-24T15:00:00.000Z";
+    for (const disposition of ["persisted", "excluded"] as const) {
+      const state = emptyLedger();
+      acceptBatch(state, ["held"], now);
+      markInFlight(state, "held", now);
+      checkUncertain(state, "held", {}, now);
+      expect(state.originals.held?.terminal).toBeNull();
+      expect(() => assertReplayAllowed(state, "held")).toThrow(/must be checked/);
+
+      checkUncertain(state, "held", { verifiedReadback: true, disposition }, now);
+      expect(state.originals.held?.terminal).toBe(disposition);
+      const counts = ledgerCounts(state);
+      expect(counts.persisted).toBe(disposition === "persisted" ? 1 : null);
+      expect(counts.excluded).toBe(disposition === "excluded" ? 1 : null);
+    }
+  });
+
+  it("rejects checkUncertain and markInFlight on finished records with zero mutation", () => {
+    const now = "2026-12-24T15:00:00.000Z";
+    const finishers: Array<(state: LedgerState, id: string) => void> = [
+      (state, id) => markPersisted(state, id, now),
+      (state, id) => markExcluded(state, id, now),
+      (state, id) => markEligible(state, id, false, now),
+      (state, id) => markReadable(state, id, false, now),
+    ];
+
+    for (const finish of finishers) {
+      const state = emptyLedger();
+      acceptBatch(state, ["done"], now);
+      finish(state, "done");
+      const before = ledgerSnapshot(state, "done");
+      expect(() => checkUncertain(state, "done", {}, now)).toThrow(/already finished/);
+      expect(ledgerSnapshot(state, "done")).toBe(before);
+      expect(() =>
+        checkUncertain(state, "done", { verifiedReadback: true, disposition: "absent" }, now),
+      ).toThrow(/already finished/);
+      expect(ledgerSnapshot(state, "done")).toBe(before);
+      expect(() =>
+        checkUncertain(state, "done", { verifiedReadback: true, disposition: "excluded" }, now),
+      ).toThrow(/already finished/);
+      expect(ledgerSnapshot(state, "done")).toBe(before);
+      expect(() => markInFlight(state, "done", now)).toThrow(/already finished/);
+      expect(ledgerSnapshot(state, "done")).toBe(before);
+    }
+  });
+
+  it("rejects contradictory observations before any mutation", () => {
+    const now = "2026-12-24T15:00:00.000Z";
+    const cases = [
+      { verifiedReadback: true, disposition: "absent" as const, persisted: true },
+      { verifiedReadback: true, disposition: "excluded" as const, persisted: true },
+      { verifiedReadback: true, disposition: "persisted" as const, persisted: false },
+    ];
+    for (const observation of cases) {
+      const state = emptyLedger();
+      acceptBatch(state, ["maybe"], now);
+      markInFlight(state, "maybe", now);
+      const before = ledgerSnapshot(state, "maybe");
+      expect(() => checkUncertain(state, "maybe", observation, now)).toThrow(/contradicts/);
+      expect(ledgerSnapshot(state, "maybe")).toBe(before);
+    }
+  });
+
+  it("allows exactly one resume after an absent readback", () => {
+    const state = emptyLedger();
+    const now = "2026-12-24T15:00:00.000Z";
+    acceptBatch(state, ["retry-me"], now);
+    markInFlight(state, "retry-me", now);
+    checkUncertain(
+      state,
+      "retry-me",
+      { verifiedReadback: true, disposition: "absent" },
+      now,
+    );
+    expect(state.originals["retry-me"]?.status).toBe("retryable");
+    markInFlight(state, "retry-me", now);
+    expect(state.originals["retry-me"]?.status).toBe("in_flight");
+    expect(() => markInFlight(state, "retry-me", now)).toThrow(/already in flight/);
+    const again = acceptBatch(state, ["retry-me"], now);
+    expect(again.accepted).toEqual([]);
+    expect(state.dailyAccepted["2026-12-24"]).toEqual(["retry-me"]);
+  });
+});
+
+describe("READBACK26: fail-closed access state", () => {
+  it("fails closed when the newest access state is corrupt and writes no rollback manifest", async () => {
+    const store = new MemoryStorage();
+    await publishRelease(store, [entry("X", "visible fact")]);
+    await publishAccessState(store, {
+      deletedIds: [],
+      revokedIds: [],
+      proofs: { X: "verified" },
+    });
+    await publishAccessState(store, {
+      deletedIds: ["X"],
+      revokedIds: [],
+      proofs: { X: "verified" },
+    });
+    store.corruptForTest("access/00000002.json", new TextEncoder().encode("{bad"));
+
+    await expect(loadLatestAccessState(store)).rejects.toMatchObject({
+      code: "ACCESS_STATE_INVALID",
+    });
+    await expect(loadLatestRelease(store)).rejects.toMatchObject({
+      code: "ACCESS_STATE_INVALID",
+    });
+    const before = await store.list("manifests/");
+    await expect(rollbackRelease(store, 1)).rejects.toMatchObject({
+      code: "ACCESS_STATE_INVALID",
+    });
+    const after = await store.list("manifests/");
+    expect(after.map((f) => f.name)).toEqual(before.map((f) => f.name));
+  });
+
+  it("fails closed when the sole access v1 file is corrupt", async () => {
+    const store = new MemoryStorage();
+    await publishRelease(store, [entry("X", "visible fact")]);
+    await publishAccessState(store, {
+      deletedIds: [],
+      revokedIds: [],
+      proofs: { X: "verified" },
+    });
+    store.corruptForTest("access/00000001.json", new TextEncoder().encode("not-json"));
+    await expect(loadLatestAccessState(store)).rejects.toMatchObject({
+      code: "ACCESS_STATE_INVALID",
+    });
   });
 });

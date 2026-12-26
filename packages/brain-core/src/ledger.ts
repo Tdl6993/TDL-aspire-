@@ -23,7 +23,8 @@ export type OriginalStatus =
   | "persisted"
   | "excluded"
   | "unresolved"
-  | "in_flight";
+  | "in_flight"
+  | "retryable";
 
 export type TerminalOutcome = "persisted" | "excluded" | "unresolved";
 
@@ -90,7 +91,9 @@ export class LedgerError extends Error {
       | "CHECK_REQUIRED"
       | "DUPLICATE_ADMISSION"
       | "TERMINAL_CONFLICT"
-      | "EVIDENCE_REQUIRED",
+      | "EVIDENCE_REQUIRED"
+      | "CONTRADICTORY_OBSERVATION"
+      | "ALREADY_IN_FLIGHT",
     message: string,
   ) {
     super(message);
@@ -285,6 +288,28 @@ function hasAffirmativeEvidence(observation: UncertainObservation | null | undef
   return observation.persisted === true || observation.persisted === false;
 }
 
+function contradictoryObservation(observation: UncertainObservation): string | null {
+  if (observation.disposition === "absent" && observation.persisted === true) {
+    return "absent disposition contradicts persisted:true";
+  }
+  if (observation.disposition === "excluded" && observation.persisted === true) {
+    return "excluded disposition contradicts persisted:true";
+  }
+  if (observation.disposition === "persisted" && observation.persisted === false) {
+    return "persisted disposition contradicts persisted:false";
+  }
+  return null;
+}
+
+function assertMutableUnfinished(rec: OriginalRecord, action: string): void {
+  if (isFinished(rec)) {
+    throw new LedgerError(
+      "ALREADY_FINISHED",
+      `original ${rec.id} is already finished; ${action} refused`,
+    );
+  }
+}
+
 function setTerminal(rec: OriginalRecord, outcome: TerminalOutcome): void {
   if (rec.terminal && rec.terminal !== outcome) {
     throw new LedgerError(
@@ -310,17 +335,29 @@ export function checkUncertain(
   if (!rec) {
     throw new LedgerError("CHECK_REQUIRED", `unknown original ${id} must be discovered first`);
   }
-  rec.updatedAt = now;
+  assertMutableUnfinished(rec, "checkUncertain");
+  const contradiction = contradictoryObservation(observation ?? {});
+  if (contradiction) {
+    throw new LedgerError("CONTRADICTORY_OBSERVATION", contradiction);
+  }
+
   if (!hasAffirmativeEvidence(observation)) {
     rec.checkNote = observation?.note ?? "empty observation; remains uncertain";
     rec.unresolved = true;
     rec.status = rec.status === "in_flight" ? "in_flight" : "unresolved";
-    rec.terminal = rec.terminal === "persisted" || rec.terminal === "excluded" ? rec.terminal : "unresolved";
-    state.counted.unresolved = true;
+    rec.updatedAt = now;
     return rec;
   }
 
+  if (!isUncertain(rec) && rec.status !== "in_flight") {
+    throw new LedgerError(
+      "CHECK_REQUIRED",
+      `original ${id} is not in an uncertain or in-flight state`,
+    );
+  }
+
   rec.checkNote = observation.note ?? "verified readback";
+  rec.updatedAt = now;
   if (observation.disposition === "persisted" || observation.persisted === true) {
     setTerminal(rec, "persisted");
     rec.searchable = observation.searchable ?? rec.searchable;
@@ -335,7 +372,7 @@ export function checkUncertain(
   }
   rec.unresolved = false;
   rec.terminal = null;
-  rec.status = rec.readable ? "readable" : "discovered";
+  rec.status = "retryable";
   return rec;
 }
 
@@ -404,8 +441,19 @@ export function markUnresolved(state: LedgerState, id: string, now: string): voi
 }
 
 export function markInFlight(state: LedgerState, id: string, now: string): void {
-  const rec = touch(state, id, now);
+  const rec = state.originals[id];
+  if (!rec) {
+    throw new LedgerError("CHECK_REQUIRED", `unknown original ${id} must be discovered first`);
+  }
+  assertMutableUnfinished(rec, "markInFlight");
+  if (rec.status === "in_flight") {
+    throw new LedgerError(
+      "ALREADY_IN_FLIGHT",
+      `original ${id} is already in flight; second resume refused`,
+    );
+  }
   rec.status = "in_flight";
+  rec.unresolved = false;
   rec.updatedAt = now;
 }
 

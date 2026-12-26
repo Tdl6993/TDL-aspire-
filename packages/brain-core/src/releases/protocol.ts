@@ -304,29 +304,60 @@ function parseAccessVersion(name: string): number | null {
   return Number(m[1]);
 }
 
+async function discoverAccessVersions(storage: BrainStorage): Promise<number[]> {
+  const listed = await storage.list("access/");
+  const found = new Set<number>();
+  for (const file of listed) {
+    const v = parseAccessVersion(file.name);
+    if (v) found.add(v);
+  }
+  let probe = (found.size ? Math.max(...found) : 0) + 1;
+  for (let i = 0; i < 32; i++, probe++) {
+    if (await objectExists(storage, accessName(probe))) found.add(probe);
+    else break;
+  }
+  if (found.size === 0) {
+    for (let v = 1; v <= 32; v++) {
+      if (await objectExists(storage, accessName(v))) found.add(v);
+      else break;
+    }
+  }
+  return [...found].sort((a, b) => b - a);
+}
+
 export async function loadLatestAccessState(
   storage: BrainStorage,
 ): Promise<AccessDeletionState> {
-  const listed = await storage.list("access/");
-  const versions = listed
-    .map((f) => parseAccessVersion(f.name))
-    .filter((v): v is number => v !== null)
-    .sort((a, b) => b - a);
-  let probe = (versions[0] ?? 0) + 1;
-  for (let i = 0; i < 32; i++, probe++) {
-    if (await objectExists(storage, accessName(probe))) versions.unshift(probe);
-    else break;
+  const versions = await discoverAccessVersions(storage);
+  if (versions.length === 0) return emptyAccessState();
+
+  const version = versions[0]!;
+  const name = accessName(version);
+  let parsed: unknown;
+  try {
+    parsed = await readJson(storage, name);
+  } catch (err) {
+    throw new ReleaseError(
+      "ACCESS_STATE_INVALID",
+      `newest access state ${name} is unreadable or corrupt`,
+    );
   }
-  versions.sort((a, b) => b - a);
-  for (const version of versions) {
-    try {
-      const parsed = (await readJson(storage, accessName(version))) as AccessDeletionState;
-      if (parsed?.schema === ACCESS_SCHEMA && parsed.version === version) return parsed;
-    } catch (err) {
-      if (err instanceof InjectedFailureError) throw err;
-    }
+  const state = parsed as AccessDeletionState;
+  if (
+    !state ||
+    state.schema !== ACCESS_SCHEMA ||
+    state.version !== version ||
+    !Array.isArray(state.deletedIds) ||
+    !Array.isArray(state.revokedIds) ||
+    !state.proofs ||
+    typeof state.proofs !== "object"
+  ) {
+    throw new ReleaseError(
+      "ACCESS_STATE_INVALID",
+      `newest access state ${name} failed schema or version validation`,
+    );
   }
-  return emptyAccessState();
+  return state;
 }
 
 export async function publishAccessState(
@@ -631,6 +662,9 @@ export async function rollbackRelease(
   targetVersion: number,
   options: { now?: string } = {},
 ): Promise<ValidatedRelease> {
+  // Fail closed on the newest access state before any rollback manifest is written.
+  await loadLatestAccessState(storage);
+
   const targetName = manifestName(targetVersion);
   let targetManifest: ReleaseManifest;
   try {

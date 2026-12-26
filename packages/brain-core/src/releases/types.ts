@@ -111,7 +111,8 @@ export class ReleaseError extends Error {
       | "NO_RELEASE"
       | "INVALID"
       | "SAME_ID_CONFLICT"
-      | "REVISION_REQUIRED",
+      | "REVISION_REQUIRED"
+      | "ACCESS_STATE_INVALID",
     message: string,
   ) {
     super(message);
